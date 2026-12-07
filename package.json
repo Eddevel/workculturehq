@@ -30,6 +30,7 @@
     "jspdf": "^2.5.2",
     "lucide-react": "^0.469.0",
     "next": "latest",
+    "nodemailer": "^10.6.4",
     "qrcode": "^1.5.4",
     "react": "latest",
     "react-dom": "latest",

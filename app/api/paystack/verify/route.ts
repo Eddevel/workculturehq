@@ -23,43 +23,55 @@ export async function GET(req: NextRequest) {
 
     const metadata = data.metadata || {};
     const eventId = metadata.eventId || metadata.event_id;
-    const userName = metadata.name || data.customer?.email || "Guest";
-    const userEmail = data.customer?.email;
-    const userPhone = metadata.phone || "";
+    const userName = metadata.name || metadata.userName || data.customer?.email || "Guest";
+    const userEmail = data.customer?.email || metadata.email;
+    const userPhone = metadata.phone || metadata.userPhone || "";
+
+    if (!eventId) {
+      return NextResponse.json({ error: "Missing eventId on transaction" }, { status: 400 });
+    }
 
     if (!userEmail) {
       return NextResponse.json({ error: "No email on transaction" }, { status: 400 });
     }
 
-// ...
+    // Idempotency check
+    const existing = await getTicketByRef(reference);
+    if (existing) {
+      return NextResponse.json({
+        success: true,
+        ticket: existing,
+        amount: existing.amountPaid,
+      });
+    }
 
-// After verifying payment:
+    const event = await getEventById(eventId);
+    if (!event) {
+      return NextResponse.json({ error: "Event not found" }, { status: 404 });
+    }
 
-// Idempotency
-const existing = await getTicketByRef(reference);
-if (existing) {
-  return NextResponse.json({ success: true, ticket: existing });
-}
+    // Re-check right before saving to narrow race window with webhook
+    const raceExisting = await getTicketByRef(reference);
+    if (raceExisting) {
+      return NextResponse.json({
+        success: true,
+        ticket: raceExisting,
+        amount: raceExisting.amountPaid,
+      });
+    }
 
-const event = await getEventById(eventId);
-if (!event) {
-  return NextResponse.json({ error: "Event not found" }, { status: 404 });
-}
+    const ticket = await createTicketData({
+      event,
+      userName,
+      userEmail,
+      userPhone,
+      transactionRef: reference,
+      amountPaid: Number(data.amount ?? 0) / 100,
+    });
 
-const ticket = await createTicketData({
-  event,
-  userName,
-  userEmail,
-  userPhone,
-  transactionRef: reference,
-  amountPaid: data.amount / 100,
-});
+    await saveTicket(ticket);
+    await incrementSold(event.id);
 
-await saveTicket(ticket);
-await incrementSold(event.id);
-
-// then generate PDF + send email as before
-    
     try {
       const pdfBlob = await generateTicketPDF(ticket);
       const pdfBase64 = await pdfToBase64(pdfBlob);
@@ -79,7 +91,7 @@ await incrementSold(event.id);
     return NextResponse.json({
       success: true,
       ticket,
-      amount: data.amount / 100,
+      amount: Number(data.amount ?? 0) / 100,
       paidAt: data.paid_at,
     });
   } catch (error) {

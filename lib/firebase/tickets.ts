@@ -58,7 +58,12 @@ export async function getAllTickets(): Promise<Ticket[]> {
 export async function checkInTicket(
   ticketId: string,
   checkedInBy: string
-): Promise<{ success: boolean; status: TicketStatus; message: string; ticket?: Ticket }> {
+): Promise<{
+  success: boolean;
+  status: TicketStatus | "invalid";
+  message: string;
+  ticket?: Ticket;
+}> {
   const ticket = await getTicketById(ticketId);
 
   if (!ticket) {
