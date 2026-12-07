@@ -1,7 +1,7 @@
-import { initializeApp, getApps, getApp } from "firebase/app";
-import { getAuth } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
-import { getStorage } from "firebase/storage";
+import { initializeApp, getApps, getApp, type FirebaseApp } from "firebase/app";
+import { getAuth, type Auth } from "firebase/auth";
+import { getFirestore, type Firestore } from "firebase/firestore";
+import { getStorage, type FirebaseStorage } from "firebase/storage";
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -12,10 +12,10 @@ const firebaseConfig = {
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
 };
 
-function createFirebaseApp() {
+function getFirebaseApp(): FirebaseApp {
   if (!firebaseConfig.apiKey) {
     throw new Error(
-      "Missing NEXT_PUBLIC_FIREBASE_API_KEY. Check your .env.local and restart the dev server."
+      "Missing NEXT_PUBLIC_FIREBASE_API_KEY. Set it in .env.local or Vercel Environment Variables."
     );
   }
 
@@ -23,9 +23,34 @@ function createFirebaseApp() {
   return initializeApp(firebaseConfig);
 }
 
-const app = createFirebaseApp();
+function createLazyProxy<T extends object>(getter: () => T): T {
+  return new Proxy({} as T, {
+    get(_target, prop) {
+      const instance = getter() as Record<PropertyKey, unknown>;
+      const value = instance[prop];
+      return typeof value === "function" ? value.bind(instance) : value;
+    },
+  });
+}
 
-export const auth = getAuth(app);
-export const db = getFirestore(app);
-export const storage = getStorage(app);
+let _auth: Auth | null = null;
+let _db: Firestore | null = null;
+let _storage: FirebaseStorage | null = null;
+
+export const auth: Auth = createLazyProxy(() => {
+  if (!_auth) _auth = getAuth(getFirebaseApp());
+  return _auth;
+});
+
+export const db: Firestore = createLazyProxy(() => {
+  if (!_db) _db = getFirestore(getFirebaseApp());
+  return _db;
+});
+
+export const storage: FirebaseStorage = createLazyProxy(() => {
+  if (!_storage) _storage = getStorage(getFirebaseApp());
+  return _storage;
+});
+
+const app: FirebaseApp = createLazyProxy(getFirebaseApp);
 export default app;
